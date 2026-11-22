@@ -2,8 +2,7 @@ import wave
 
 import numpy as np
 
-from timeline import (FPS, TOTAL, N_OPS, INTRO, OP_TOTAL, OP_SPAWN, OP_AIM,
-                      OP_TRAVEL, OP_BOOM, FIREWORKS, sfx_events)
+from timeline import (FPS, TOTAL, N_OPS, INTRO, sfx_events)
 
 SR = 44100
 DUR = TOTAL / FPS + 0.8
@@ -92,19 +91,17 @@ def pop(t0, seed, thump_freq):
 E8 = 60 / 168 / 2
 BAR = E8 * 8
 MUSIC_T0 = 0.15
-MEL_A = [
-    ['C5', 'E5', 'G5', 'E5', 'C5', 'E5', 'G5', 'A5'],
-    ['G5', 'E5', 'C5', 'E5', 'D5', 'E5', 'C5', None],
-    ['F5', 'A5', 'C6', 'A5', 'F5', 'A5', 'G6', 'E6'],
-    ['E6', 'D6', 'C6', 'G5', 'A5', 'B5', 'C6', None],
+# Nouvelle melodie (toutes les notes = croches, "demi soupir" = croche de silence)
+# mi . mi si mi fa# sol fa#   |  mi . do mi mi fa# sol fa#
+# re . si re sol sol la fa#   |  fa# . re fa# sol sol fa#
+MEL = [
+    ['E5', None, 'E5', 'B4', 'E5', 'F#5', 'G5', 'F#5'],
+    ['E5', None, 'C5', 'E5', 'E5', 'F#5', 'G5', 'F#5'],
+    ['D5', None, 'B4', 'D5', 'G5', 'G5', 'A5', 'F#5'],
+    ['F#5', None, 'D5', 'F#5', 'G5', 'G5', 'F#5', None],
 ]
-MEL_B = [
-    ['E5', 'E5', 'E5', 'C5', 'E5', 'G5', 'G5', None],
-    ['A5', 'A5', 'G5', 'F5', 'E5', 'D5', 'C5', None],
-    ['C6', 'B5', 'A5', 'G5', 'A5', 'F5', 'E5', 'D5'],
-    ['E5', 'G5', 'C6', 'G5', 'E5', 'D5', 'C5', None],
-]
-ROOTS = {'A': ['C3', 'G2', 'A2', 'F2'], 'B': ['C3', 'G2', 'A2', 'G2']}
+# Basse en Mi mineur (le rythme, lui, reste identique)
+BASS = ['E2', 'C3', 'G2', 'D3']
 
 
 def build_music():
@@ -115,8 +112,7 @@ def build_music():
     for L in range(nloops):
         base = MUSIC_T0 + L * loop_len
         for bi in range(8):
-            part = 'A' if bi < 4 else 'B'
-            mel = (MEL_A if part == 'A' else MEL_B)[bi % 4]
+            mel = MEL[bi % 4]
             bt = base + bi * BAR
             if bt > music_end:
                 break
@@ -125,7 +121,7 @@ def build_music():
                 if note and bt + k * E8 < music_end:
                     add_note(bt + k * E8, E8 * 0.92, freq(note),
                              duty=0.5, vol=0.15, echo=0.22)
-            r = ROOTS[part][bi % 4]
+            r = BASS[bi % 4]
             fr = freq(r)
             for k in range(8):
                 f = fr if k % 2 == 0 else fr * 2
@@ -152,6 +148,11 @@ def build_sfx():
             add_note(t, 0.05, 880, duty=0.5, vol=0.1)
         elif kind == 'laser':
             sweep(t, 0.14, 1760, 340, 0.32, duty=0.35)
+        elif kind == 'miss':
+            # buzzer d'erreur : double balayage dissonant descendant
+            sweep(t, 0.28, 230, 95, 0.30, duty=0.15)
+            sweep(t, 0.30, 217, 88, 0.24, duty=0.15)
+            noise_hit(t, 0.22, 0.14, decay=0.09, seed=s, lowpass=2400); s += 1
         elif kind == 'boom':
             noise_hit(t, 0.5, 0.55, decay=0.13, seed=s, lowpass=3500); s += 1
             kick(t, vol=0.65)
