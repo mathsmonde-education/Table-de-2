@@ -6,10 +6,11 @@ import imageio_ffmpeg
 from PIL import Image, ImageDraw
 
 from font5x7 import draw_text, text_w
-from timeline import (FPS, H, INTRO, OP_AIM, OP_BOOM, OP_OUT, OP_RESULT,
-                      OP_SPAWN, OP_TOTAL, OP_TRAVEL, N_OPS, FINALE_START,
+from timeline import (FPS, H, INTRO, OP_SPAWN, N_OPS, FINALE_START,
                       FINALE_BRAVO_FRAMES, FINALE_FIREWORK, FIREWORKS,
-                      SCALE, TOTAL, W, booms_before, op_x)
+                      MISS_OP, DBLUE, LBLUE, PINK, PURPLE, TURQ, GOLD, WHITE,
+                      SCALE, TOTAL, W, booms_before, miss_x, op_at, op_x,
+                      phase_of)
 
 SHIP = [
     "     W     ",
@@ -24,20 +25,17 @@ SHIP = [
 ]
 COLORS = {
     'W': (255, 255, 255),
-    'C': (0, 210, 255),
+    'C': TURQ,
     'G': (130, 140, 165),
 }
 SHIP_SCALE = 3
 SHIP_Y = 442
-STAR_COLORS = [(255, 255, 255), (160, 200, 255), (255, 180, 220),
-               (180, 255, 200), (255, 230, 160)]
-BOOM_COLORS = [(255, 255, 255), (255, 240, 90), (255, 160, 40),
-               (255, 80, 50), (0, 220, 255)]
-YELLOW = (255, 216, 40)
-CYAN = (0, 210, 255)
-WHITE = (255, 255, 255)
-GREEN = (70, 255, 130)
-DARK = (8, 8, 30)
+STAR_COLORS = [(255, 255, 255), TURQ, PINK, LBLUE, (255, 230, 160)]
+BOOM_COLORS = [(255, 255, 255), (255, 220, 70), PINK, TURQ, PURPLE]
+YELLOW = (255, 208, 40)
+CYAN = TURQ
+GREEN = TURQ
+DARK = (12, 10, 46)
 
 
 def make_stars():
@@ -80,7 +78,7 @@ def blend(c, f):
 
 
 def draw_bg(dr, f):
-    dr.rectangle([0, 0, W - 1, H - 1], fill=(6, 6, 24))
+    dr.rectangle([0, 0, W - 1, H - 1], fill=(10, 6, 40))
     for (x, y0, sp, c, sz) in STARS:
         y = int((y0 + f * sp) % (H + 8)) - 4
         c2 = blend(c, 0.55 + 0.45 * math.sin(f * 0.2 + x))
@@ -88,17 +86,17 @@ def draw_bg(dr, f):
 
 
 def draw_hud(dr, f):
-    dr.rectangle([0, 0, W - 1, 21], fill=(14, 14, 52))
-    dr.rectangle([0, 22, W - 1, 23], fill=CYAN)
+    dr.rectangle([0, 0, W - 1, 21], fill=DBLUE)
+    dr.rectangle([0, 22, W - 1, 23], fill=PINK)
     s = "MATHS MONDE"
     x = (W - text_w(s, 2)) // 2
-    draw_text(dr, x, 4, s, YELLOW, 2, shadow=(40, 40, 100))
+    draw_text(dr, x, 4, s, WHITE, 2, shadow=(60, 0, 80))
     slick = (W - 3 - int((f * 2.2) % (W + 8)))
-    dr.rectangle([slick, 20, slick + 1, 20], fill=WHITE)
+    dr.rectangle([slick, 20, slick + 1, 20], fill=TURQ)
     score = 100 * booms_before(f)
     sc = f"SCORE {score:05d}"
     draw_text(dr, W - 5 - text_w(sc, 1), 26, sc, WHITE, 1, shadow=(60, 60, 90))
-    draw_text(dr, 5, 26, "TABLE DE 2", CYAN, 1, shadow=(0, 60, 80))
+    draw_text(dr, 5, 26, "TABLE DE 2", TURQ, 1, shadow=(0, 60, 80))
 
 
 def draw_sprite(dr, ox, oy, rows, colors):
@@ -150,15 +148,15 @@ def draw_op(dr, i, k, f):
     return cx, cy
 
 
-ORANGE = (255, 150, 40)
+ORANGE = PINK
 
 
-def draw_result(dr, i, cy):
+def draw_result(dr, i, cy, k=0):
     s = str(2 * (i + 1))
     sc = 4
     tw = text_w(s, sc)
     cx = op_x(i)
-    col = WHITE if (cy // 5) % 2 == 0 else GREEN
+    col = WHITE if (k // 5) % 2 == 0 else GREEN
     bw, bh = tw + 16, 28 + 10
     x0, y0 = cx - bw // 2, cy - bh // 2
     dr.rectangle([x0, y0, x0 + bw, y0 + bh], fill=DARK, outline=GREEN)
@@ -186,36 +184,70 @@ def smooth(p):
     return p * p * (3 - 2 * p)
 
 
+def draw_laser(dr, x0, y0, x1, y1, p):
+    """Tete de laser sur la trajectoire (x0,y0)->(x1,y1), p dans [0,1]."""
+    hx = x0 + (x1 - x0) * p
+    hy = y0 + (y1 - y0) * p
+    dx, dy = x1 - x0, y1 - y0
+    dl = max(1.0, math.hypot(dx, dy))
+    ux, uy = dx / dl, dy / dl
+    for j in range(7):
+        px = hx - ux * 3.2 * j
+        py = hy - uy * 3.2 * j
+        c = blend(WHITE if j < 2 else CYAN, 1.0 - j / 8.0)
+        dr.rectangle([int(px) - 1, int(py) - 1, int(px), int(py)], fill=c)
+    dr.rectangle([int(hx) - 2, int(hy) - 2, int(hx) + 1, int(hy) + 1],
+                 fill=WHITE)
+
+
+def draw_non(dr, cx, cy):
+    draw_text(dr, cx - text_w("NON !", 2) // 2, cy - 46, "NON !",
+              PINK, 2, shadow=(80, 0, 40))
+
+
 def scene_op(dr, i, k, f, ship_x):
     cx, cy = (op_x(i), 150)
-    if k < OP_SPAWN:
-        cx, cy = draw_op(dr, i, k, f)
-    elif k < OP_SPAWN + OP_AIM:
+    nose = SHIP_Y - 4
+    name, kk, dur = phase_of(i, f)
+    if name is None:
+        return ship_x
+    if name == 'spawn':
+        cx, cy = draw_op(dr, i, kk, f)
+    elif name in ('aim', 'aim2'):
         draw_op(dr, i, OP_SPAWN, f)
-    elif k < OP_SPAWN + OP_AIM + OP_TRAVEL:
+        if kk % 6 < 3:
+            draw_non(dr, cx, cy)
+    elif name in ('travel', 'travel2'):
         draw_op(dr, i, OP_SPAWN, f)
-        t = k - OP_SPAWN - OP_AIM
-        nose = SHIP_Y - 4
-        tip = int(nose - (nose - cy) * ((t + 1) / OP_TRAVEL))
-        dr.rectangle([cx - 4, tip - 16, cx - 1, tip], fill=CYAN)
-        dr.rectangle([cx - 2, tip - 16, cx - 1, tip + 2], fill=WHITE)
-        if t < 3:
-            dr.ellipse([cx - 6, nose - 8, cx + 6, nose + 4], fill=YELLOW)
-        if t > OP_TRAVEL - 3:
-            dr.ellipse([cx - 5, cy - 5, cx + 5, cy + 5], fill=WHITE)
-    else:
-        kb = k - OP_SPAWN - OP_AIM - OP_TRAVEL
-        if kb < OP_BOOM:
-            draw_explosion(dr, i, kb, cx, cy)
+        t = min(1.0, (kk + 1) / dur)
+        if name == 'travel' and i == MISS_OP:
+            # premier tir rate : le laser file a cote de l'operation
+            draw_laser(dr, ship_x, nose, miss_x(i), cy, t)
         else:
-            kr = kb - OP_BOOM - 4
-            draw_result(dr, i, cy)
-            fy = cy - 48 - min(14, int(kr * 0.5))
-            draw_text(dr, op_x(i) - text_w("+100", 1) // 2, fy, "+100", WHITE, 1)
-        if kb >= OP_BOOM + OP_RESULT:
-            if kb - OP_BOOM - OP_RESULT < OP_OUT // 2:
-                draw_text(dr, op_x(i) - text_w("+100", 1) // 2, cy - 30,
-                          "+100", WHITE, 1)
+            draw_laser(dr, cx, nose, cx, cy, t)
+            if kk < 3:
+                dr.ellipse([cx - 6, nose - 8, cx + 6, nose + 4], fill=YELLOW)
+            if kk > dur - 3:
+                dr.ellipse([cx - 5, cy - 5, cx + 5, cy + 5], fill=WHITE)
+    elif name == 'miss':
+        # le laser passe a cote et file vers le haut sans rien toucher
+        draw_op(dr, i, OP_SPAWN, f)
+        draw_laser(dr, miss_x(i), cy, miss_x(i), 36, kk / dur)
+        if kk < 3:
+            dr.ellipse([miss_x(i) - 5, cy - 5, miss_x(i) + 5, cy + 5],
+                       fill=PINK)
+        if kk % 6 < 3:
+            draw_non(dr, cx, cy)
+    elif name == 'boom':
+        draw_explosion(dr, i, kk, cx, cy)
+    elif name == 'result':
+        draw_result(dr, i, cy, kk)
+        fy = cy - 48 - min(14, int(max(0, kk - 4) * 0.5))
+        draw_text(dr, op_x(i) - text_w("+100", 1) // 2, fy, "+100", WHITE, 1)
+    else:  # out
+        draw_result(dr, i, cy, 20)
+        draw_text(dr, op_x(i) - text_w("+100", 1) // 2, cy - 30, "+100",
+                  WHITE, 1)
     return ship_x
 
 
@@ -273,8 +305,8 @@ def scene_finale(dr, k, f):
     s = "BRAVO!"
     tw = text_w(s, sc)
     bob = int(6 * math.sin(f * 0.09))
-    col = YELLOW if (k // 8) % 2 == 0 else WHITE
-    draw_text(dr, (W - tw) // 2, 96 + bob, s, col, sc, shadow=(160, 40, 0))
+    col = PINK if (k // 8) % 2 == 0 else WHITE
+    draw_text(dr, (W - tw) // 2, 96 + bob, s, col, sc, shadow=(120, 0, 70))
     tx, ty = (W - 17 * 4) // 2, 250 + bob // 2
     draw_trophy(dr, tx, ty, 4)
     fi = (k // 14) % len(SPARKLE_SPOTS)
@@ -294,7 +326,7 @@ def render_frame(f):
     draw_bg(dr, f)
     if f < INTRO:
         if f > 8:
-            col = [CYAN, YELLOW, (255, 120, 255)][f % 3] if f < 14 else YELLOW
+            col = [TURQ, PINK, LBLUE][f % 3] if f < 14 else PINK
             for li, s in enumerate(["TABLE", "DE 2"]):
                 sc = 5
                 tw = text_w(s, sc)
@@ -310,8 +342,7 @@ def render_frame(f):
             sy = int(520 - (520 - SHIP_Y) * smooth(p))
         draw_ship(dr, f, (W - 33) // 2, sy)
     elif f < FINALE_START:
-        i = (f - INTRO) // OP_TOTAL
-        k = (f - INTRO) % OP_TOTAL
+        i, k = op_at(f)
         ship_x = op_x(i) if k >= OP_SPAWN else (W - 33) // 2
         scene_op(dr, i, k, f, ship_x)
         draw_ship(dr, f, ship_x - 16, SHIP_Y)
